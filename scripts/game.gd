@@ -38,6 +38,7 @@ const BOARD_ORDER: Array[int] = [
 var players: Array = []
 var owners: Array[int] = []
 var buildings: Array[int] = []
+var mortgaged: Array[bool] = []
 var current_player := 0
 var turn_count := 1
 var last_roll := 0
