@@ -7,6 +7,7 @@ class BoardCanvas extends Control:
     func _draw() -> void:
         if painter.is_valid():
             painter.call()
+
 const PLAYER_COLORS: Array[Color] = [
     Color("#e85d4a"), Color("#42a5f5"), Color("#f5c542"), Color("#55c98b")
 ]
@@ -38,6 +39,7 @@ const BOARD_ORDER: Array[int] = [
 var players: Array = []
 var owners: Array[int] = []
 var buildings: Array[int] = []
+var mortgaged: Array[bool] = []
 var current_player := 0
 var turn_count := 1
 var last_roll := 0
@@ -267,7 +269,6 @@ func _owner_color(owner: int) -> Color:
     if owner < 0:
         return Color("#9b9b9b")
     return PLAYER_COLORS[owner]
-
 func _refresh() -> void:
     if not is_instance_valid(board_panel):
         return
