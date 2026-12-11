@@ -953,8 +953,10 @@ func _refresh() -> void:
         board_view.queue_redraw()
 
 
+
 func _money(value: int) -> String:
-    return "%,d" % value
+    return str(value)
+
 
 
 func _save_game() -> void:
