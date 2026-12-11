@@ -606,65 +606,22 @@ func _toggle_music() -> void:
 func _on_roll() -> void:
     if game_over or rolling or ai_running:
         return
+
     if current_player != 0:
-extra_turn = last_doubles
         return
+
     if awaiting_purchase or pending_rent_amount > 0:
         return
 
     await _start_dice_animation()
 
     var rolled := last_roll
-    await _animate_player_move(current_player,rolled)
+    await _animate_player_move(current_player, rolled)
 
     _resolve_tile(current_player)
+    extra_turn = last_doubles
     _refresh()
 
-
-func _resolve_tile(player_id: int) -> void:
-    var pos := int(players[player_id].pos)
-
-    awaiting_purchase = false
-    pending_rent_amount = 0
-    pending_rent_owner = -1
-
-    if TILE_PRICES[pos] > 0:
-        if owners[pos] == -1:
-            if player_id == 0:
-                awaiting_purchase = true
-                _log("يمكنك شراء " + TILE_NAMES[pos])
-            else:
-                _ai_buy_property(player_id,pos)
-
-        elif owners[pos] != player_id:
-            var rent := TILE_RENTS[pos] * (1 + buildings[pos])
-
-            if mortgaged[pos]:
-                rent = 0
-
-            if player_id == 0:
-                pending_rent_amount = rent
-                pending_rent_owner = owners[pos]
-                _log("عليك دفع إيجار " + str(rent) + " جنيه")
-            else:
-                _pay_rent_for_player(player_id,owners[pos],rent)
-
-    elif TILE_NAMES[pos] == "ضريبة":
-        _charge_player(player_id,150,"ضريبة")
-
-    elif TILE_NAMES[pos] == "فرصة":
-        _chance_card(player_id)
-
-    elif TILE_NAMES[pos] == "السجن":
-        if pos == 17:
-            players[player_id].jailed = true
-            _log(players[player_id].name + " دخل السجن!")
-
-    elif TILE_NAMES[pos] == "استراحة":
-        _log(players[player_id].name + " في استراحة")
-
-    _check_winner()
-    _refresh()
 
 
 func _buy_property() -> void:
