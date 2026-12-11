@@ -607,6 +607,7 @@ func _on_roll() -> void:
     if game_over or rolling or ai_running:
         return
     if current_player != 0:
+extra_turn = last_doubles
         return
     if awaiting_purchase or pending_rent_amount > 0:
         return
