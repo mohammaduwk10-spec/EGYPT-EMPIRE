@@ -1,572 +1,1077 @@
+
 extends Control
 
+const DESIGN_SIZE := Vector2(1600, 900)
 const SAVE_PATH := "user://egypt_empire_save.cfg"
+const GOLD := Color("#f7ce65")
+const CREAM := Color("#fff0d5")
 
-class BoardCanvas extends Control:
-    var painter: Callable
-    func _draw() -> void:
-        if painter.is_valid():
-            painter.call()
-const PLAYER_COLORS: Array[Color] = [
-    Color("#e85d4a"), Color("#42a5f5"), Color("#f5c542"), Color("#55c98b")
+const PLAYER_COLORS := [
+    Color("#1689ed"), Color("#e83f45"),
+    Color("#c52cce"), Color("#16a85c")
 ]
-const TILE_NAMES: Array[String] = [
-    "البداية", "الإسكندرية", "ضريبة", "طنطا", "المنصورة", "فرصة",
-    "بورسعيد", "الإسماعيلية", "استراحة", "السويس", "الأقصر", "ضريبة",
-    "أسوان", "الفيوم", "فرصة", "شرم الشيخ", "الغردقة", "السجن",
-    "الجيزة", "القاهرة", "ضريبة", "دمياط", "المنيا", "فرصة",
+
+const TILE_NAMES := [
+    "البداية", "الإسكندرية", "ضريبة", "طنطا",
+    "المنصورة", "فرصة", "بورسعيد", "الإسماعيلية",
+    "استراحة", "السويس", "الأقصر", "ضريبة",
+    "أسوان", "الفيوم", "فرصة", "شرم الشيخ",
+    "الغردقة", "السجن", "الجيزة", "القاهرة",
+    "ضريبة", "دمياط", "المنيا", "فرصة",
     "العلمين", "سوهاج", "استراحة", "مصر الجديدة"
 ]
-const TILE_PRICES: Array[int] = [
-    0, 120, 0, 140, 160, 0, 180, 190, 0, 210, 230, 0, 250, 260,
-    0, 280, 300, 0, 320, 350, 0, 370, 390, 0, 410, 430, 0, 460
+
+const TILE_PRICES := [
+    0,120,0,140,160,0,180,190,0,210,230,0,
+    250,260,0,280,300,0,320,350,0,370,390,0,
+    410,430,0,460
 ]
-const TILE_RENTS: Array[int] = [
-    0, 18, 0, 22, 25, 0, 28, 30, 0, 34, 38, 0, 42, 45,
-    0, 50, 55, 0, 60, 68, 0, 72, 76, 0, 82, 86, 0, 95
-]
-# Properties in the same group receive a rent bonus when one player owns the full set.
-const PROPERTY_GROUPS: Array[int] = [
-    -1, 0, -1, 0, 0, -1, 1, 1, -1, 1, 2, -1, 2, 2,
-    -1, 3, 3, -1, 4, 4, -1, 5, 5, -1, 6, 6, -1, 6
-]
-const BOARD_ORDER: Array[int] = [
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-    16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27
+
+const TILE_RENTS := [
+    0,18,0,22,25,0,28,30,0,34,38,0,
+    42,45,0,50,55,0,60,68,0,72,76,0,
+    82,86,0,95
 ]
 
 var players: Array = []
 var owners: Array[int] = []
 var buildings: Array[int] = []
 var mortgaged: Array[bool] = []
+
 var current_player := 0
-var turn_count := 1
 var last_roll := 0
-var last_doubles := false
-var extra_turn := false
+var die_a := 1
+var die_b := 1
 var awaiting_purchase := false
 var game_over := false
-var log_lines: Array = []
+var rolling := false
+var ai_running := false
+var last_doubles := false
+var extra_turn := false
+var pending_rent_amount := 0
+var pending_rent_owner := -1
+var animation_progress := 0.0
+
+var log_lines: Array[String] = []
 var rng := RandomNumberGenerator.new()
 
-var board_panel: Control
-var info_label: Label
+var board_view: Control
 var status_label: Label
 var money_label: Label
-var log_label: RichTextLabel
+var dice_label: Label
+
 var roll_button: Button
 var buy_button: Button
 var build_button: Button
+var rent_button: Button
+var properties_button: Button
 var end_button: Button
-var save_button: Button
-var load_button: Button
-var help_button: Button
-var mortgage_button: Button
-var dice_label: Label
-var tile_detail: Label
+
+var sound_enabled := true
+var music_enabled := true
+var sound_player: AudioStreamPlayer
+var animation_tween: Tween
+
 
 func _ready() -> void:
     rng.randomize()
     _new_game()
-    _build_ui()
+    _build_interface()
     _refresh()
+
 
 func _new_game() -> void:
     players = [
-        {"name": "أنت", "money": 1500, "pos": 0, "human": true, "jailed": false},
-        {"name": "منافس 1", "money": 1500, "pos": 0, "human": false, "jailed": false},
-        {"name": "منافس 2", "money": 1500, "pos": 0, "human": false, "jailed": false},
-        {"name": "منافس 3", "money": 1500, "pos": 0, "human": false, "jailed": false}
+        {"name":"أنت","money":15000,"pos":0,"human":true,"jailed":false},
+        {"name":"أحمد","money":12500,"pos":0,"human":false,"jailed":false},
+        {"name":"سارة","money":13700,"pos":0,"human":false,"jailed":false},
+        {"name":"محمود","money":14200,"pos":0,"human":false,"jailed":false}
     ]
-    owners.resize(TILE_NAMES.size())
-    buildings.resize(TILE_NAMES.size())
-    mortgaged.resize(TILE_NAMES.size())
-    for i in range(owners.size()):
-        owners[i] = -1
-        buildings[i] = 0
-        mortgaged[i] = false
+
+    owners.clear()
+    buildings.clear()
+    mortgaged.clear()
+
+    for i in range(TILE_NAMES.size()):
+        owners.append(-1)
+        buildings.append(0)
+        mortgaged.append(false)
+
     current_player = 0
-    turn_count = 1
     last_roll = 0
-    last_doubles = false
-    extra_turn = false
+    die_a = 1
+    die_b = 1
     awaiting_purchase = false
     game_over = false
+    rolling = false
+    ai_running = false
+    last_doubles = false
+    extra_turn = false
+    pending_rent_amount = 0
+    pending_rent_owner = -1
+    animation_progress = 0.0
     log_lines.clear()
-    _log("بدأت اللعبة! أنت وثلاثة منافسين في إمبراطورية مصر.")
+    _log("أهلاً بك في إمبراطورية مصر!")
 
-func _build_ui() -> void:
+
+func _build_interface() -> void:
     for child in get_children():
+        remove_child(child)
         child.queue_free()
-    var bg := ColorRect.new()
-    bg.color = Color("#101c2a")
-    bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    add_child(bg)
 
-    var root := HBoxContainer.new()
-    root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    root.add_theme_constant_override("separation", 14)
-    root.add_theme_constant_override("margin_left", 18)
-    root.add_theme_constant_override("margin_top", 16)
-    root.add_theme_constant_override("margin_right", 18)
-    root.add_theme_constant_override("margin_bottom", 16)
-    add_child(root)
+    board_view = Control.new()
+    board_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    board_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    board_view.draw.connect(_draw_game)
+    add_child(board_view)
 
-    var left := VBoxContainer.new()
-    left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    left.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    root.add_child(left)
+    var menu := VBoxContainer.new()
+    menu.anchor_left = 0.825
+    menu.anchor_right = 0.985
+    menu.anchor_top = 0.205
+    menu.anchor_bottom = 0.91
+    menu.add_theme_constant_override("separation", 10)
+    add_child(menu)
 
-    var title := Label.new()
-    title.text = "🇪🇬  EGYPT EMPIRE  |  إمبراطورية مصر"
-    title.add_theme_font_size_override("font_size", 27)
-    title.add_theme_color_override("font_color", Color("#f4d27a"))
-    left.add_child(title)
+    status_label = _make_label(20, GOLD)
+    status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    menu.add_child(status_label)
 
-    board_panel = BoardCanvas.new()
-    board_panel.painter = Callable(self, "_draw_board")
-    board_panel.custom_minimum_size = Vector2(720, 535)
-    board_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    board_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    left.add_child(board_panel)
+    money_label = _make_label(17, CREAM)
+    money_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    menu.add_child(money_label)
 
-    var right := PanelContainer.new()
-    right.custom_minimum_size = Vector2(400, 0)
-    right.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    root.add_child(right)
-    var side := VBoxContainer.new()
-    side.add_theme_constant_override("separation", 9)
-    right.add_child(side)
+    dice_label = _make_label(25, GOLD)
+    dice_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    menu.add_child(dice_label)
 
-    status_label = Label.new()
-    status_label.add_theme_font_size_override("font_size", 22)
-    status_label.add_theme_color_override("font_color", Color("#f4d27a"))
-    side.add_child(status_label)
-    money_label = Label.new()
-    money_label.add_theme_font_size_override("font_size", 18)
-    side.add_child(money_label)
-    dice_label = Label.new()
-    dice_label.text = "🎲  —"
-    dice_label.add_theme_font_size_override("font_size", 25)
-    side.add_child(dice_label)
-    tile_detail = Label.new()
-    tile_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    tile_detail.custom_minimum_size.y = 54
-    side.add_child(tile_detail)
-
-    roll_button = _make_button("🎲  ارْمِ النرد وحرّك")
+    roll_button = _make_button("🎲 رمي النرد")
     roll_button.pressed.connect(_on_roll)
-    side.add_child(roll_button)
-    buy_button = _make_button("شراء العقار")
+    menu.add_child(roll_button)
+
+    buy_button = _make_button("🏠 شراء العقار")
     buy_button.pressed.connect(_buy_property)
-    side.add_child(buy_button)
-    build_button = _make_button("تطوير العقار")
+    menu.add_child(buy_button)
+
+    build_button = _make_button("🏗 تطوير العقار")
     build_button.pressed.connect(_build_property)
-    side.add_child(build_button)
-    mortgage_button = _make_button("رهن / فك الرهن")
-    mortgage_button.pressed.connect(_toggle_mortgage)
-    side.add_child(mortgage_button)
-    end_button = _make_button("إنهاء الدور / تخطي الشراء")
+    menu.add_child(build_button)
+
+    rent_button = _make_button("💰 دفع الإيجار")
+    rent_button.pressed.connect(_pay_current_rent)
+    menu.add_child(rent_button)
+
+    properties_button = _make_button("📋 العقارات")
+    properties_button.pressed.connect(_show_properties)
+    menu.add_child(properties_button)
+
+    end_button = _make_button("▶ إنهاء الدور")
     end_button.pressed.connect(_end_turn)
-    side.add_child(end_button)
+    menu.add_child(end_button)
 
-    var sep := HSeparator.new()
-    side.add_child(sep)
-    var players_title := Label.new()
-    players_title.text = "الأرصدة والممتلكات"
-    players_title.add_theme_font_size_override("font_size", 18)
-    side.add_child(players_title)
-    info_label = Label.new()
-    info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    info_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    side.add_child(info_label)
+    var bottom := HBoxContainer.new()
+    bottom.anchor_left = 0.83
+    bottom.anchor_right = 0.985
+    bottom.anchor_top = 0.925
+    bottom.anchor_bottom = 0.99
+    add_child(bottom)
 
-    var log_title := Label.new()
-    log_title.text = "سجل الأحداث"
-    side.add_child(log_title)
-    log_label = RichTextLabel.new()
-    log_label.custom_minimum_size.y = 115
-    log_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    log_label.fit_content = true
-    side.add_child(log_label)
+    var sound_button := _make_button("🔊")
+    sound_button.pressed.connect(_toggle_sound)
+    bottom.add_child(sound_button)
 
-    var footer := HBoxContainer.new()
-    side.add_child(footer)
-    save_button = _make_button("حفظ")
+    var music_button := _make_button("🎵")
+    music_button.pressed.connect(_toggle_music)
+    bottom.add_child(music_button)
+
+    var save_button := _make_button("حفظ")
     save_button.pressed.connect(_save_game)
-    footer.add_child(save_button)
-    load_button = _make_button("تحميل")
+    bottom.add_child(save_button)
+
+    var load_button := _make_button("تحميل")
     load_button.pressed.connect(_load_game)
-    footer.add_child(load_button)
-    help_button = _make_button("القواعد")
-    help_button.pressed.connect(_show_help)
-    footer.add_child(help_button)
-    var reset_button := _make_button("لعبة جديدة")
-    reset_button.pressed.connect(_confirm_new_game)
-    footer.add_child(reset_button)
+    bottom.add_child(load_button)
+
+
+func _make_label(font_size: int, color: Color) -> Label:
+    var label := Label.new()
+    label.add_theme_font_size_override("font_size", font_size)
+    label.add_theme_color_override("font_color", color)
+    label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    return label
+
 
 func _make_button(caption: String) -> Button:
-    var b := Button.new()
-    b.text = caption
-    b.custom_minimum_size = Vector2(0, 43)
-    b.add_theme_font_size_override("font_size", 17)
-    b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    return b
+    var button := Button.new()
+    button.text = caption
+    button.custom_minimum_size = Vector2(0, 53)
+    button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    button.add_theme_font_size_override("font_size", 18)
+
+    var normal := StyleBoxFlat.new()
+    normal.bg_color = Color("#173b61")
+    normal.border_color = GOLD
+    normal.set_border_width_all(2)
+    normal.set_corner_radius_all(14)
+    normal.content_margin_left = 8
+    normal.content_margin_right = 8
+
+    var hover := normal.duplicate()
+    hover.bg_color = Color("#24649a")
+
+    var pressed := normal.duplicate()
+    pressed.bg_color = Color("#a66b20")
+
+    button.add_theme_stylebox_override("normal", normal)
+    button.add_theme_stylebox_override("hover", hover)
+    button.add_theme_stylebox_override("pressed", pressed)
+    button.add_theme_color_override("font_color", Color.WHITE)
+    button.add_theme_color_override("font_hover_color", GOLD)
+    return button
+
+
+func _draw_game() -> void:
+    var scale_factor := get_viewport_rect().size / DESIGN_SIZE
+    board_view.draw_set_transform(Vector2.ZERO, 0.0, scale_factor)
+
+    _draw_background()
+    _draw_top_cards()
+    _draw_board()
+    _draw_player_pieces()
+    _draw_center_scene()
+    _draw_side_information()
+
+
+func _draw_background() -> void:
+    board_view.draw_rect(Rect2(0,0,1600,900), Color("#101827"))
+    board_view.draw_rect(Rect2(0,0,1600,130), Color("#09121f"))
+    board_view.draw_rect(Rect2(0,0,1600,8), GOLD)
+
+    for i in range(45):
+        var x := float((i * 173) % 1600)
+        var y := float((i * 97) % 900)
+        board_view.draw_circle(Vector2(x,y), 1.5, Color(1,0.77,0.35,0.35))
+
+    board_view.draw_rect(Rect2(15,135,1265,730), Color("#172b36"))
+    board_view.draw_rect(Rect2(15,135,1265,730), GOLD, false, 5)
+
+
+func _draw_top_cards() -> void:
+    for i in range(4):
+        var x := 25.0 + i * 310.0
+        var rect := Rect2(x,18,290,91)
+
+        board_view.draw_rect(rect, Color("#101827"))
+        board_view.draw_rect(rect, PLAYER_COLORS[i], false, 4)
+        board_view.draw_circle(Vector2(x+45,63), 25, PLAYER_COLORS[i])
+
+        board_view.draw_string(
+            ThemeDB.fallback_font,
+            Vector2(x+85,49),
+            str(players[i].name),
+            HORIZONTAL_ALIGNMENT_LEFT,
+            175, 23, Color.WHITE
+        )
+
+        board_view.draw_string(
+            ThemeDB.fallback_font,
+            Vector2(x+85,80),
+            _money(int(players[i].money)) + " جنيه",
+            HORIZONTAL_ALIGNMENT_LEFT,
+            175, 19, GOLD
+        )
+
+        if current_player == i:
+            board_view.draw_rect(rect, GOLD, false, 3)
+
 
 func _draw_board() -> void:
-    if board_panel == null:
-        return
-    var s := board_panel.size
-    var rect := Rect2(Vector2(8, 8), s - Vector2(16, 16))
-    board_panel.draw_rect(rect, Color("#d9c49a"), true)
-    board_panel.draw_rect(rect, Color("#806744"), false, 5)
-    var center := Rect2(Vector2(s.x * 0.28, s.y * 0.28), Vector2(s.x * 0.44, s.y * 0.44))
-    board_panel.draw_rect(center, Color("#173d4a"), true)
-    board_panel.draw_string(ThemeDB.fallback_font, center.position + Vector2(40, 78), "EGYPT", HORIZONTAL_ALIGNMENT_LEFT, -1, 36, Color("#f4d27a"))
-    board_panel.draw_string(ThemeDB.fallback_font, center.position + Vector2(32, 116), "EMPIRE", HORIZONTAL_ALIGNMENT_LEFT, -1, 31, Color.WHITE)
-    board_panel.draw_string(ThemeDB.fallback_font, center.position + Vector2(37, 155), "النيل • الأهرامات • المدن", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("#c6e5e7"))
+    var outer := Rect2(160,155,1080,660)
+    board_view.draw_rect(outer, Color("#5b3018"))
+    board_view.draw_rect(outer, GOLD, false, 7)
+
+    board_view.draw_rect(Rect2(190,185,1020,600), Color("#e4b86f"))
+
+    var points := _get_tile_points()
+    for i in range(points.size()):
+        _draw_tile(i, points[i])
+
+
+func _get_tile_points() -> Array[Vector2]:
     var points: Array[Vector2] = []
-    var margin := 18.0
-    var w := s.x - margin * 2.0
-    var h := s.y - margin * 2.0
+
     for i in range(28):
         var p := Vector2.ZERO
+
         if i <= 7:
-            p = Vector2(margin + w * float(i) / 7.0, margin)
+            p = Vector2(205 + i * 142, 205)
         elif i <= 14:
-            p = Vector2(margin + w, margin + h * float(i - 7) / 7.0)
+            p = Vector2(1199, 205 + (i-7) * 78)
         elif i <= 21:
-            p = Vector2(margin + w * (1.0 - float(i - 14) / 7.0), margin + h)
+            p = Vector2(1199 - (i-14) * 142, 751)
         else:
-            p = Vector2(margin, margin + h * (1.0 - float(i - 21) / 7.0))
+            p = Vector2(205, 751 - (i-21) * 78)
+
         points.append(p)
-    for i in range(points.size()):
-        var p := points[i]
-        var tile_rect := Rect2(p - Vector2(38, 25), Vector2(76, 50))
-        var fill := Color("#f3e7c8")
-        if i % 7 == 2 or i % 7 == 5:
-            fill = Color("#d7e7df")
-        board_panel.draw_rect(tile_rect, fill, true)
-        board_panel.draw_rect(tile_rect, Color("#705b3e"), false, 1.5)
-        if TILE_PRICES[i] > 0:
-            board_panel.draw_rect(Rect2(tile_rect.position, Vector2(76, 7)), _owner_color(owners[i]), true)
-        var short_name := TILE_NAMES[i]
-        if short_name.length() > 9:
-            short_name = short_name.substr(0, 8) + "…"
-        board_panel.draw_string(ThemeDB.fallback_font, p + Vector2(-34, 1), short_name, HORIZONTAL_ALIGNMENT_LEFT, 68, 11, Color("#17232b"))
-        if buildings[i] > 0:
-            board_panel.draw_string(ThemeDB.fallback_font, p + Vector2(-25, 18), "⌂".repeat(min(buildings[i], 4)), HORIZONTAL_ALIGNMENT_LEFT, 60, 13, Color("#9a3d28"))
-        if mortgaged[i]:
-            board_panel.draw_string(ThemeDB.fallback_font, p + Vector2(-32, 18), "مرهون", HORIZONTAL_ALIGNMENT_LEFT, 65, 11, Color("#a32626"))
-        for pi in range(players.size()):
-            if int(players[pi].pos) == i:
-                var offset := Vector2(-18 + (pi % 2) * 23, -8 + int(pi / 2) * 20)
-                board_panel.draw_circle(p + offset, 7, PLAYER_COLORS[pi])
-                board_panel.draw_arc(p + offset, 7, 0, TAU, 20, Color.BLACK, 1.2)
 
-func _owner_color(owner: int) -> Color:
-    if owner < 0:
-        return Color("#9b9b9b")
-    return PLAYER_COLORS[owner]
+    return points
 
-func _refresh() -> void:
-    if not is_instance_valid(board_panel):
+
+func _draw_tile(index: int, center: Vector2) -> void:
+    var rect := Rect2(center-Vector2(66,34), Vector2(132,68))
+    board_view.draw_rect(rect, Color("#fff0d5"))
+    board_view.draw_rect(rect, Color("#75431e"), false, 2)
+
+    var group_color := Color("#d49a39")
+    if index % 4 == 1:
+        group_color = Color("#1d9bd1")
+    elif index % 4 == 2:
+        group_color = Color("#d94b4b")
+    elif index % 4 == 3:
+        group_color = Color("#289c62")
+
+    if TILE_PRICES[index] > 0:
+        board_view.draw_rect(Rect2(rect.position,Vector2(132,8)),group_color)
+
+    board_view.draw_string(
+        ThemeDB.fallback_font,
+        center+Vector2(-60,5),
+        TILE_NAMES[index],
+        HORIZONTAL_ALIGNMENT_CENTER,
+        120, 16, Color("#17202a")
+    )
+
+    if owners[index] >= 0:
+        board_view.draw_circle(
+            center+Vector2(0,23), 7,
+            PLAYER_COLORS[owners[index]]
+        )
+
+    for b in range(buildings[index]):
+        board_view.draw_rect(
+            Rect2(center+Vector2(-20+b*14,-24),Vector2(9,9)),
+            Color("#b52e22")
+        )
+
+
+func _draw_center_scene() -> void:
+    board_view.draw_rect(Rect2(350,300,700,360),Color("#14515c"))
+    board_view.draw_rect(Rect2(350,300,700,360),GOLD,false,5)
+
+    board_view.draw_colored_polygon(
+        PackedVector2Array([
+            Vector2(370,580),Vector2(480,390),
+            Vector2(610,470),Vector2(720,360),
+            Vector2(840,470),Vector2(1015,570),
+            Vector2(990,635),Vector2(390,635)
+        ]),
+        Color("#1689b5")
+    )
+
+    _draw_pyramid(Vector2(520,440),170,Color("#e5b75e"))
+    _draw_pyramid(Vector2(665,460),125,Color("#d8a34e"))
+    _draw_pyramid(Vector2(775,475),90,Color("#c98e42"))
+
+    board_view.draw_rect(Rect2(820,490,100,40),Color("#d5a75b"))
+    board_view.draw_circle(Vector2(865,482),22,Color("#edc477"))
+    board_view.draw_rect(Rect2(845,495,42,35),Color("#c18b45"))
+
+    board_view.draw_string(
+        ThemeDB.fallback_font,Vector2(510,340),
+        "EGYPT EMPIRE",HORIZONTAL_ALIGNMENT_CENTER,
+        370,34,GOLD
+    )
+
+    board_view.draw_string(
+        ThemeDB.fallback_font,Vector2(520,380),
+        "إمبراطورية مصر",HORIZONTAL_ALIGNMENT_CENTER,
+        350,27,Color.WHITE
+    )
+
+
+func _draw_pyramid(base: Vector2, width: float, color: Color) -> void:
+    board_view.draw_colored_polygon(
+        PackedVector2Array([
+            base+Vector2(-width/2,0),
+            base+Vector2(0,-width*0.72),
+            base+Vector2(width/2,0)
+        ]),
+        color
+    )
+
+    board_view.draw_line(
+        base+Vector2(0,-width*0.72),
+        base,
+        Color("#f8d58a"),3
+    )
+
+
+func _draw_side_information() -> void:
+    board_view.draw_rect(Rect2(1295,145,285,720),Color("#0c1727"))
+    board_view.draw_rect(Rect2(1295,145,285,720),GOLD,false,4)
+
+    board_view.draw_string(
+        ThemeDB.fallback_font,Vector2(1320,175),
+        "إمبراطورية مصر",HORIZONTAL_ALIGNMENT_CENTER,
+        230,25,GOLD
+    )
+
+# ==========================================
+# PART 2 - PIECES / DICE / SOUND / EFFECTS
+# ==========================================
+
+func _draw_player_pieces() -> void:
+    if players.is_empty():
         return
-    var p: Dictionary = players[current_player]
-    status_label.text = "الدور: " + str(p.name) + ("  (أنت)" if p.human else "  (الكمبيوتر)")
-    money_label.text = "الرصيد: " + _money(int(p.money)) + " جنيه"
-    dice_label.text = "🎲  " + (str(last_roll) if last_roll > 0 else "—")
-    var pos := int(p.pos)
-    var detail := TILE_NAMES[pos]
-    if TILE_PRICES[pos] > 0:
-        detail += " | السعر: " + str(TILE_PRICES[pos]) + " | الإيجار: " + str(_rent_for(pos))
-        detail += " | المالك: " + ("البنك" if owners[pos] < 0 else str(players[owners[pos]].name))
-        detail += " | التطوير: " + str(buildings[pos])
-        detail += " | الحالة: " + ("مرهون" if mortgaged[pos] else "نشط")
-        if _owns_complete_group(owners[pos], PROPERTY_GROUPS[pos]):
-            detail += " | مجموعة مكتملة: إيجار مضاعف"
-    tile_detail.text = "موقع اللاعب: " + detail
-    var lines: Array[String] = []
-    for i in range(players.size()):
-        var owned := 0
-        for owner in owners:
-            if owner == i:
-                owned += 1
-        lines.append(str(players[i].name) + ": " + _money(int(players[i].money)) + " ج | عقارات: " + str(owned) + (" | خارج اللعبة" if int(players[i].money) < 0 else ""))
-    info_label.text = "\n".join(lines)
-    log_label.clear()
-    for line in log_lines:
-        log_label.append_text(line + "\n")
-    var human_turn := bool(p.human) and not game_over
-    roll_button.disabled = not human_turn or awaiting_purchase
-    buy_button.disabled = not human_turn or not awaiting_purchase or owners[pos] >= 0 or int(p.money) < TILE_PRICES[pos]
-    build_button.disabled = not human_turn or awaiting_purchase or not _can_build(current_player, pos)
-    mortgage_button.disabled = not human_turn or awaiting_purchase or owners[pos] != current_player
-    mortgage_button.text = "فك الرهن" if mortgaged[pos] else "رهن العقار"
-    end_button.disabled = not human_turn
-    save_button.disabled = game_over
-    board_panel.queue_redraw()
 
-func _money(value: int) -> String:
-    return str(value)
+    var points := _get_tile_points()
+    var offsets := [
+        Vector2(-13,-12), Vector2(13,-12),
+        Vector2(-13,12), Vector2(13,12)
+    ]
+
+    for i in range(players.size()):
+        var pos_index := clampi(int(players[i].pos),0,27)
+        var piece_pos := points[pos_index] + offsets[i]
+
+        board_view.draw_circle(
+            piece_pos+Vector2(3,5),14,
+            Color(0,0,0,0.35)
+        )
+
+        board_view.draw_circle(
+            piece_pos,13,PLAYER_COLORS[i]
+        )
+
+        board_view.draw_circle(
+            piece_pos+Vector2(-4,-4),4,Color.WHITE
+        )
+
+        board_view.draw_arc(
+            piece_pos,13,0.0,TAU,32,GOLD,2.0
+        )
+
+
+func _play_visual_effect() -> void:
+    if not is_inside_tree():
+        return
+
+    if animation_tween and animation_tween.is_running():
+        animation_tween.kill()
+
+    animation_tween = create_tween()
+    modulate = Color(1.12,1.07,0.92)
+
+    animation_tween.tween_property(
+        self,"modulate",Color.WHITE,0.3
+    )
+
+    if board_view:
+        board_view.queue_redraw()
+
+
+func _start_dice_animation() -> void:
+    if rolling or game_over:
+        return
+
+    rolling = true
+
+    if roll_button:
+        roll_button.disabled = true
+
+    _play_sound("dice")
+
+    for i in range(12):
+        die_a = rng.randi_range(1,6)
+        die_b = rng.randi_range(1,6)
+
+        dice_label.text = "🎲 %d - %d" % [die_a,die_b]
+
+        await get_tree().create_timer(0.07).timeout
+
+    die_a = rng.randi_range(1,6)
+    die_b = rng.randi_range(1,6)
+    last_roll = die_a + die_b
+    last_doubles = die_a == die_b
+
+    dice_label.text = "🎲 %d + %d = %d" % [
+        die_a,die_b,last_roll
+    ]
+
+    rolling = false
+    _play_visual_effect()
+
+
+func _animate_player_move(player_id: int, steps: int) -> void:
+    if player_id < 0 or player_id >= players.size():
+        return
+
+    for i in range(steps):
+        var old_pos := int(players[player_id].pos)
+        var new_pos := (old_pos+1) % TILE_NAMES.size()
+
+        players[player_id].pos = new_pos
+
+        if new_pos == 0:
+            players[player_id].money += 200
+            _log(players[player_id].name + " عبر البداية وحصل على 200 جنيه")
+
+        if board_view:
+            board_view.queue_redraw()
+
+        _play_sound("step")
+        await get_tree().create_timer(0.18).timeout
+
+    if board_view:
+        board_view.queue_redraw()
+
+
+func _play_sound(sound_type: String) -> void:
+    if not sound_enabled:
+        return
+
+    if sound_player == null:
+        sound_player = AudioStreamPlayer.new()
+        sound_player.volume_db = -8.0
+        add_child(sound_player)
+
+    var frequency := 440.0
+    var duration := 0.12
+
+    match sound_type:
+        "dice":
+            frequency = 280.0
+            duration = 0.35
+        "step":
+            frequency = 180.0
+            duration = 0.06
+        "buy":
+            frequency = 650.0
+            duration = 0.2
+        "rent":
+            frequency = 220.0
+            duration = 0.25
+        "win":
+            frequency = 880.0
+            duration = 0.5
+        "build":
+            frequency = 520.0
+            duration = 0.3
+        "tax":
+            frequency = 140.0
+            duration = 0.25
+
+    var sample_rate := 22050
+    var sample_count := int(sample_rate*duration)
+    var data := PackedByteArray()
+
+    for i in range(sample_count):
+        var time := float(i)/float(sample_rate)
+        var envelope := 1.0-float(i)/float(sample_count)
+        var sample := sin(TAU*frequency*time)
+        var value := int(sample*envelope*10000.0)
+
+        data.append(value & 0xff)
+        data.append((value >> 8) & 0xff)
+
+    var stream := AudioStreamWAV.new()
+    stream.format = AudioStreamWAV.FORMAT_16_BITS
+    stream.mix_rate = sample_rate
+    stream.stereo = false
+    stream.data = data
+
+    sound_player.stream = stream
+    sound_player.play()
+
+
+func _toggle_sound() -> void:
+    sound_enabled = not sound_enabled
+
+    if not sound_enabled and sound_player:
+        sound_player.stop()
+
+    _log("المؤثرات الصوتية: " + ("تشغيل" if sound_enabled else "إيقاف"))
+    _refresh()
+
+
+func _toggle_music() -> void:
+    music_enabled = not music_enabled
+    _log("الموسيقى: " + ("تشغيل" if music_enabled else "إيقاف"))
+    _refresh()
+
+# ==========================================
+# PART 3 - GAMEPLAY / AI / SAVE / UI
+# ==========================================
 
 func _on_roll() -> void:
-    if game_over or awaiting_purchase or not players[current_player].human:
+    if game_over or rolling or ai_running:
         return
-    _take_turn_action()
+    if current_player != 0:
+        return
+    if awaiting_purchase or pending_rent_amount > 0:
+        return
 
-func _take_turn_action() -> void:
-    var die_a := rng.randi_range(1, 6)
-    var die_b := rng.randi_range(1, 6)
-    var roll := die_a + die_b
-    last_doubles = die_a == die_b
-    extra_turn = last_doubles
-    last_roll = roll
-    var old_pos := int(players[current_player].pos)
-    var new_pos := (old_pos + roll) % TILE_NAMES.size()
-    if new_pos < old_pos:
-        players[current_player].money = int(players[current_player].money) + 200
-        _log(str(players[current_player].name) + " مرّ على البداية وحصل على 200 جنيه.")
-    players[current_player].pos = new_pos
-    _log(str(players[current_player].name) + " رمى " + str(die_a) + " + " + str(die_b) + " ووصل إلى " + TILE_NAMES[new_pos] + ".")
-    if last_doubles:
-        _log("🎉 دبل! " + str(players[current_player].name) + " حصل على دور إضافي.")
+    await _start_dice_animation()
+
+    var rolled := last_roll
+    await _animate_player_move(current_player,rolled)
+
     _resolve_tile(current_player)
     _refresh()
 
+
 func _resolve_tile(player_id: int) -> void:
     var pos := int(players[player_id].pos)
+
+    awaiting_purchase = false
+    pending_rent_amount = 0
+    pending_rent_owner = -1
+
     if TILE_PRICES[pos] > 0:
         if owners[pos] == -1:
-            if bool(players[player_id].human):
+            if player_id == 0:
                 awaiting_purchase = true
-                _log("العقار متاح للشراء. يمكنك شراؤه أو إنهاء الدور.")
-            elif int(players[player_id].money) >= TILE_PRICES[pos] + 100:
-                owners[pos] = player_id
-                players[player_id].money = int(players[player_id].money) - TILE_PRICES[pos]
-                _log(str(players[player_id].name) + " اشترى " + TILE_NAMES[pos] + ".")
-        elif owners[pos] != player_id and not mortgaged[pos]:
-            var rent := _rent_for(pos)
-            players[player_id].money = int(players[player_id].money) - rent
-            players[owners[pos]].money = int(players[owners[pos]].money) + rent
-            _log(str(players[player_id].name) + " دفع إيجار " + str(rent) + " جنيه إلى " + str(players[owners[pos]].name) + ".")
-            _settle_debt(player_id)
-    elif pos == 2 or pos == 11 or pos == 20:
-        players[player_id].money = int(players[player_id].money) - 100
-        _log(str(players[player_id].name) + " دفع ضريبة 100 جنيه.")
-        _settle_debt(player_id)
-    elif pos == 5 or pos == 14 or pos == 23:
-        var card := rng.randi_range(0, 3)
-        var messages := ["مكافأة من السياحة! +150 جنيه", "صيانة مفاجئة! -100 جنيه", "هدية من البنك! +200 جنيه", "رسوم خدمات! -75 جنيه"]
-        var changes := [150, -100, 200, -75]
-        players[player_id].money = int(players[player_id].money) + changes[card]
-        _log(str(players[player_id].name) + ": " + messages[card])
-        _settle_debt(player_id)
-    elif pos == 17:
-        players[player_id].jailed = true
-        _log(str(players[player_id].name) + " دخل السجن؛ يفوّت دوره القادم.")
-    elif pos == 8 or pos == 26:
-        players[player_id].money = int(players[player_id].money) + 50
-        _log(str(players[player_id].name) + " استراح وحصل على 50 جنيه.")
+                _log("يمكنك شراء " + TILE_NAMES[pos])
+            else:
+                _ai_buy_property(player_id,pos)
+
+        elif owners[pos] != player_id:
+            var rent := TILE_RENTS[pos] * (1 + buildings[pos])
+
+            if mortgaged[pos]:
+                rent = 0
+
+            if player_id == 0:
+                pending_rent_amount = rent
+                pending_rent_owner = owners[pos]
+                _log("عليك دفع إيجار " + str(rent) + " جنيه")
+            else:
+                _pay_rent_for_player(player_id,owners[pos],rent)
+
+    elif TILE_NAMES[pos] == "ضريبة":
+        _charge_player(player_id,150,"ضريبة")
+
+    elif TILE_NAMES[pos] == "فرصة":
+        _chance_card(player_id)
+
+    elif TILE_NAMES[pos] == "السجن":
+        if pos == 17:
+            players[player_id].jailed = true
+            _log(players[player_id].name + " دخل السجن!")
+
+    elif TILE_NAMES[pos] == "استراحة":
+        _log(players[player_id].name + " في استراحة")
+
+    _check_winner()
+    _refresh()
+
 
 func _buy_property() -> void:
-    if not awaiting_purchase:
+    if not awaiting_purchase or current_player != 0:
         return
-    var pos := int(players[current_player].pos)
-    if owners[pos] == -1 and int(players[current_player].money) >= TILE_PRICES[pos]:
-        owners[pos] = current_player
-        players[current_player].money = int(players[current_player].money) - TILE_PRICES[pos]
-        _log("اشتريت " + TILE_NAMES[pos] + " مقابل " + str(TILE_PRICES[pos]) + " جنيه.")
+
+    var pos := int(players[0].pos)
+    var price := TILE_PRICES[pos]
+
+    if int(players[0].money) < price:
+        _log("رصيدك لا يكفي لشراء العقار")
+        return
+
+    players[0].money -= price
+    owners[pos] = 0
     awaiting_purchase = false
+
+    _play_sound("buy")
+    _log("اشتريت " + TILE_NAMES[pos] + " مقابل " + str(price) + " جنيه")
     _refresh()
 
-func _can_build(player_id: int, pos: int) -> bool:
-    return TILE_PRICES[pos] > 0 and owners[pos] == player_id and not mortgaged[pos] and buildings[pos] < 4 and int(players[player_id].money) >= 100
 
-func _toggle_mortgage() -> void:
-    var pos := int(players[current_player].pos)
-    if owners[pos] != current_player or TILE_PRICES[pos] <= 0:
-        return
-    if not mortgaged[pos]:
-        if buildings[pos] > 0:
-            _log("لا يمكن رهن عقار عليه تطويرات. بِع التطويرات أولًا.")
-            _refresh()
-            return
-        mortgaged[pos] = true
-        var value := int(TILE_PRICES[pos] / 2)
-        players[current_player].money = int(players[current_player].money) + value
-        _log("رهنت " + TILE_NAMES[pos] + " وحصلت على " + str(value) + " جنيه.")
-    else:
-        var cost := int(TILE_PRICES[pos] * 0.6)
-        if int(players[current_player].money) < cost:
-            _log("رصيدك لا يكفي لفك الرهن؛ تحتاج " + str(cost) + " جنيه.")
-        else:
-            players[current_player].money = int(players[current_player].money) - cost
-            mortgaged[pos] = false
-            _log("فككت رهن " + TILE_NAMES[pos] + " مقابل " + str(cost) + " جنيه.")
-    _refresh()
+func _ai_buy_property(player_id: int, pos: int) -> void:
+    var price := TILE_PRICES[pos]
+
+    if int(players[player_id].money) >= price + 500:
+        players[player_id].money -= price
+        owners[pos] = player_id
+        _log(players[player_id].name + " اشترى " + TILE_NAMES[pos])
+
 
 func _build_property() -> void:
-    var pos := int(players[current_player].pos)
-    if not _can_build(current_player, pos):
+    if current_player != 0 or game_over:
         return
-    players[current_player].money = int(players[current_player].money) - 100
+
+    var pos := int(players[0].pos)
+
+    if owners[pos] != 0:
+        _log("يجب أن تقف على عقار تملكه لتطويره")
+        return
+
+    if buildings[pos] >= 3:
+        _log("وصل العقار لأقصى مستوى تطوير")
+        return
+
+    var cost := 100 + buildings[pos] * 100
+
+    if int(players[0].money) < cost:
+        _log("رصيدك لا يكفي للتطوير")
+        return
+
+    players[0].money -= cost
     buildings[pos] += 1
-    _log("طورت " + TILE_NAMES[pos] + " إلى المستوى " + str(buildings[pos]) + ".")
+
+    _play_sound("build")
+    _log("تم تطوير " + TILE_NAMES[pos])
     _refresh()
 
-func _rent_for(pos: int) -> int:
-    var rent := TILE_RENTS[pos] * (1 + buildings[pos] * 2)
-    var group_id := PROPERTY_GROUPS[pos]
-    if group_id >= 0 and _owns_complete_group(owners[pos], group_id):
-        rent *= 2
-    return rent
 
-func _owns_complete_group(player_id: int, group_id: int) -> bool:
-    if player_id < 0:
-        return false
-    var found := false
-    for i in range(PROPERTY_GROUPS.size()):
-        if PROPERTY_GROUPS[i] == group_id:
-            found = true
-            if owners[i] != player_id:
-                return false
-    return found
-
-func _settle_debt(player_id: int) -> void:
-    if int(players[player_id].money) >= 0:
+func _pay_current_rent() -> void:
+    if pending_rent_amount <= 0:
         return
-    for pos in range(owners.size()):
-        if owners[pos] == player_id and buildings[pos] > 0:
-            var refund := buildings[pos] * 50
-            buildings[pos] = 0
-            players[player_id].money = int(players[player_id].money) + refund
-            _log("تم بيع تطويرات " + TILE_NAMES[pos] + " لتسوية الدين.")
-            if int(players[player_id].money) >= 0:
-                return
-    for pos in range(owners.size()):
-        if owners[pos] == player_id:
-            players[player_id].money = int(players[player_id].money) + int(TILE_PRICES[pos] / 2)
-            owners[pos] = -1
-            mortgaged[pos] = false
-            _log("عاد العقار " + TILE_NAMES[pos] + " إلى البنك.")
-            if int(players[player_id].money) >= 0:
-                return
+
+    var amount := pending_rent_amount
+    var owner_id := pending_rent_owner
+
+    pending_rent_amount = 0
+    pending_rent_owner = -1
+
+    _pay_rent_for_player(0,owner_id,amount)
+    _refresh()
+
+
+func _pay_rent_for_player(
+    player_id: int,
+    owner_id: int,
+    amount: int
+) -> void:
+    if amount <= 0:
+        _log("لا يوجد إيجار مستحق")
+        return
+
+    if owner_id < 0 or owner_id >= players.size():
+        return
+
+    var available := int(players[player_id].money)
+    var paid := mini(available,amount)
+
+    players[player_id].money -= paid
+    players[owner_id].money += paid
+
+    _play_sound("rent")
+
+    if paid < amount:
+        _log(players[player_id].name + " لم يستطع دفع كامل الإيجار")
+        _bankrupt_player(player_id)
+    else:
+        _log(players[player_id].name + " دفع " + str(paid) + " جنيه إيجارًا")
+
+
+func _charge_player(player_id: int, amount: int, reason: String) -> void:
+    players[player_id].money -= amount
+    _play_sound("tax")
+    _log(players[player_id].name + " دفع " + str(amount) + " جنيه - " + reason)
+
     if int(players[player_id].money) < 0:
-        players[player_id].money = 0
-        players[player_id].jailed = true
-        _log(str(players[player_id].name) + " تعثر ماليًا وفقد دوره القادم.")
+        _bankrupt_player(player_id)
+
+
+func _chance_card(player_id: int) -> void:
+    var card := rng.randi_range(0,3)
+
+    match card:
+        0:
+            players[player_id].money += 300
+            _log("بطاقة فرصة: مكافأة 300 جنيه")
+        1:
+            _charge_player(player_id,200,"بطاقة فرصة")
+        2:
+            players[player_id].money += 150
+            _log("بطاقة فرصة: هدية 150 جنيه")
+        3:
+            _charge_player(player_id,100,"مصاريف مفاجئة")
+
+
+func _bankrupt_player(player_id: int) -> void:
+    _log(players[player_id].name + " خرج من المنافسة!")
+
+    for i in range(owners.size()):
+        if owners[i] == player_id:
+            owners[i] = -1
+            buildings[i] = 0
+            mortgaged[i] = false
+
+    players[player_id].money = 0
+    players[player_id].jailed = false
+
+    _check_winner()
+
+
+func _check_winner() -> void:
+    var active := 0
+    var winner := -1
+
+    for i in range(players.size()):
+        if int(players[i].money) > 0:
+            active += 1
+            winner = i
+
+    if active <= 1:
+        game_over = true
+        if winner >= 0:
+            _log("الفائز هو " + players[winner].name)
+            _play_sound("win")
+        else:
+            _log("انتهت اللعبة!")
+        _refresh()
+
 
 func _end_turn() -> void:
-    if game_over or not bool(players[current_player].human):
+    if game_over or current_player != 0 or ai_running:
         return
+
     if awaiting_purchase:
         awaiting_purchase = false
-        _log("تخطيت شراء العقار.")
-    if extra_turn:
+        _log("تركت العقار دون شراء")
+
+    if pending_rent_amount > 0:
+        _pay_current_rent()
+
+    if extra_turn and last_doubles:
         extra_turn = false
-        _log("تلعب مرة أخرى بسبب الدبل!")
-        _take_turn_action()
+        _log("حصلت على دور إضافي بسبب الرقم المزدوج")
+        _refresh()
         return
+
     _advance_turn()
 
+
 func _advance_turn() -> void:
+    if game_over:
+        return
+
     current_player = (current_player + 1) % players.size()
-    if current_player == 0:
-        turn_count += 1
-    last_roll = 0
-    last_doubles = false
-    extra_turn = false
-    if bool(players[current_player].jailed):
-        players[current_player].jailed = false
-        _log(str(players[current_player].name) + " فوّت دورًا بسبب السجن.")
-        current_player = (current_player + 1) % players.size()
+
+    if int(players[current_player].money) <= 0:
+        _advance_turn()
+        return
+
     _refresh()
-    if not bool(players[current_player].human) and not game_over:
+
+    if current_player != 0:
         _run_ai_turn()
 
+
 func _run_ai_turn() -> void:
-    await get_tree().create_timer(0.7).timeout
-    if game_over or bool(players[current_player].human):
+    if ai_running or game_over:
         return
-    _take_turn_action()
-    if awaiting_purchase:
-        awaiting_purchase = false
-    var pos := int(players[current_player].pos)
-    if _can_build(current_player, pos) and rng.randf() < 0.35:
-        _build_ai_property(current_player, pos)
+
+    ai_running = true
     _refresh()
-    await get_tree().create_timer(0.45).timeout
-    if extra_turn:
-        extra_turn = false
+
+    await get_tree().create_timer(0.7).timeout
+
+    if game_over:
+        ai_running = false
+        return
+
+    await _start_dice_animation()
+
+    var ai_id := current_player
+    await _animate_player_move(ai_id,last_roll)
+
+    _resolve_tile(ai_id)
+
+    if pending_rent_amount > 0 and ai_id != 0:
+        pending_rent_amount = 0
+        pending_rent_owner = -1
+
+    if int(players[ai_id].money) > 1000:
+        _ai_try_build(ai_id)
+
+    await get_tree().create_timer(0.6).timeout
+
+    ai_running = false
+
+    if game_over:
+        return
+
+    if last_doubles:
+        _log(players[ai_id].name + " حصل على دور إضافي")
         _run_ai_turn()
     else:
         _advance_turn()
 
-func _build_ai_property(player_id: int, pos: int) -> void:
-    players[player_id].money = int(players[player_id].money) - 100
-    buildings[pos] += 1
-    _log(str(players[player_id].name) + " طوّر " + TILE_NAMES[pos] + ".")
 
-func _save_game() -> void:
-    var cfg := ConfigFile.new()
-    cfg.set_value("game", "players", players)
-    cfg.set_value("game", "owners", owners)
-    cfg.set_value("game", "buildings", buildings)
-    cfg.set_value("game", "mortgaged", mortgaged)
-    cfg.set_value("game", "current_player", current_player)
-    cfg.set_value("game", "turn_count", turn_count)
-    cfg.set_value("game", "log_lines", log_lines)
-    var err := cfg.save(SAVE_PATH)
-    _log("تم حفظ اللعبة." if err == OK else "تعذر حفظ اللعبة.")
-    _refresh()
+func _ai_try_build(player_id: int) -> void:
+    var pos := int(players[player_id].pos)
 
-func _load_game() -> void:
-    var cfg := ConfigFile.new()
-    if cfg.load(SAVE_PATH) != OK:
-        _log("لا يوجد حفظ سابق.")
-        _refresh()
-        return
-    players = cfg.get_value("game", "players", players)
-    owners = cfg.get_value("game", "owners", owners)
-    buildings = cfg.get_value("game", "buildings", buildings)
-    mortgaged = cfg.get_value("game", "mortgaged", mortgaged)
-    if mortgaged.size() != TILE_NAMES.size():
-        mortgaged.resize(TILE_NAMES.size())
-    current_player = int(cfg.get_value("game", "current_player", 0))
-    turn_count = int(cfg.get_value("game", "turn_count", 1))
-    log_lines = cfg.get_value("game", "log_lines", [])
-    awaiting_purchase = false
-    game_over = false
-    _log("تم تحميل آخر حفظ.")
-    _refresh()
-    if not bool(players[current_player].human):
-        _run_ai_turn()
+    if owners[pos] == player_id and buildings[pos] < 2:
+        var cost := 100 + buildings[pos] * 100
 
-func _confirm_new_game() -> void:
-    var dialog := ConfirmationDialog.new()
-    dialog.title = "بدء لعبة جديدة"
-    dialog.dialog_text = "هل تريد بدء لعبة جديدة؟ سيتم استبدال التقدم الحالي."
-    dialog.confirmed.connect(_restart_game)
-    add_child(dialog)
-    dialog.popup_centered()
+        if int(players[player_id].money) > cost + 1000:
+            players[player_id].money -= cost
+            buildings[pos] += 1
+            _log(players[player_id].name + " طوّر عقاره")
 
-func _restart_game() -> void:
-    _new_game()
-    _refresh()
 
-func _show_help() -> void:
+func _show_properties() -> void:
+    var lines: Array[String] = []
+
+    for i in range(owners.size()):
+        if owners[i] >= 0:
+            var owner_name: String = players[owners[i]].name
+            lines.append(
+                TILE_NAMES[i] + " — " + owner_name
+                + " — تطوير: " + str(buildings[i])
+            )
+
+    if lines.is_empty():
+        lines.append("لا توجد عقارات مملوكة حتى الآن")
+
     var dialog := AcceptDialog.new()
-    dialog.title = "قواعد EGYPT EMPIRE"
-    dialog.dialog_text = "الهدف: اجمع العقارات وارفع إيجاراتها حتى تتفوق على المنافسين.\n\n• كل لاعب يرمي نردين ويتحرك.\n• المرور على البداية يمنح 200 جنيه.\n• اشترِ المدن عندما تقف عليها.\n• ادفع الإيجار إذا وقفت على عقار يملكه منافس.\n• طوّر عقارك من خانة موقعك مقابل 100 جنيه؛ حتى 4 مستويات.\n• امتلاك كل عقارات المجموعة يضاعف الإيجار الأساسي.\n• يمكنك رهن عقارك دون تطوير مقابل نصف سعره، ثم فك الرهن مقابل 60% من السعر. العقار المرهون لا يحصل على إيجار ولا يقبل التطوير.\n• عند رمي رقمين متساويين تحصل على دور إضافي.\n• بطاقات الفرصة والضرائب قد تزيد أو تنقص رصيدك.\n• الحفظ محلي على الهاتف ويعمل دون إنترنت.\n\nهذه نسخة تطويرية بقواعد مبسطة."
+    dialog.title = "العقارات المملوكة"
+    dialog.dialog_text = "\n".join(lines)
     add_child(dialog)
-    dialog.popup_centered(Vector2i(560, 420))
+    dialog.confirmed.connect(dialog.queue_free)
+    dialog.canceled.connect(dialog.queue_free)
+    dialog.popup_centered(Vector2i(600,500))
+
 
 func _log(message: String) -> void:
     log_lines.append(message)
+
     while log_lines.size() > 8:
         log_lines.pop_front()
 
-func _notification(what: int) -> void:
-    if what == NOTIFICATION_RESIZED and is_instance_valid(board_panel):
-        board_panel.queue_redraw()
+    print(message)
+
+
+func _refresh() -> void:
+    if not is_node_ready():
+        return
+
+    if status_label:
+        status_label.text = "الدور: " + str(players[current_player].name)
+
+    if money_label:
+        money_label.text = "رصيدك: " + _money(int(players[0].money)) + " جنيه"
+
+    if dice_label and not rolling:
+        dice_label.text = "🎲 %d + %d = %d" % [
+            die_a,die_b,last_roll
+        ]
+
+    if roll_button:
+        roll_button.disabled = (
+            game_over or rolling or ai_running
+            or current_player != 0
+            or awaiting_purchase
+            or pending_rent_amount > 0
+        )
+
+    if buy_button:
+        buy_button.disabled = (
+            game_over or not awaiting_purchase
+            or current_player != 0
+        )
+
+    if build_button:
+        var pos := int(players[0].pos)
+        build_button.disabled = (
+            game_over or current_player != 0
+            or owners[pos] != 0 or buildings[pos] >= 3
+        )
+
+    if rent_button:
+        rent_button.disabled = (
+            game_over or pending_rent_amount <= 0
+            or current_player != 0
+        )
+
+    if end_button:
+        end_button.disabled = (
+            game_over or current_player != 0 or ai_running
+        )
+
+    if board_view:
+        board_view.queue_redraw()
+
+
+func _money(value: int) -> String:
+    return "%,d" % value
+
+
+func _save_game() -> void:
+    var config := ConfigFile.new()
+
+    config.set_value("game","players",players)
+    config.set_value("game","owners",owners)
+    config.set_value("game","buildings",buildings)
+    config.set_value("game","mortgaged",mortgaged)
+    config.set_value("game","current_player",current_player)
+
+    var error := config.save(SAVE_PATH)
+
+    if error == OK:
+        _log("تم حفظ اللعبة على الجهاز")
+    else:
+        _log("تعذر حفظ اللعبة")
+
+
+func _load_game() -> void:
+    var config := ConfigFile.new()
+    var error := config.load(SAVE_PATH)
+
+    if error != OK:
+        _log("لا توجد لعبة محفوظة")
+        return
+
+    var saved_players = config.get_value("game","players",[])
+    var saved_owners = config.get_value("game","owners",[])
+    var saved_buildings = config.get_value("game","buildings",[])
+    var saved_mortgaged = config.get_value("game","mortgaged",[])
+
+    if saved_players.size() != 4 or saved_owners.size() != 28:
+        _log("ملف الحفظ غير صالح")
+        return
+
+    players = saved_players
+    owners.clear()
+    buildings.clear()
+    mortgaged.clear()
+
+    for value in saved_owners:
+        owners.append(int(value))
+    for value in saved_buildings:
+        buildings.append(int(value))
+    for value in saved_mortgaged:
+        mortgaged.append(bool(value))
+
+    current_player = int(config.get_value("game","current_player",0))
+    current_player = clampi(current_player,0,3)
+
+    awaiting_purchase = false
+    pending_rent_amount = 0
+    pending_rent_owner = -1
+    game_over = false
+
+    _log("تم تحميل اللعبة")
+    _refresh()
+
+
+func _confirm_new_game() -> void:
+    var dialog := ConfirmationDialog.new()
+    dialog.title = "لعبة جديدة"
+    dialog.dialog_text = "هل تريد بدء لعبة جديدة؟"
+    add_child(dialog)
+
+    dialog.confirmed.connect(func():
+        _new_game()
+        _refresh()
+        dialog.queue_free()
+    )
+
+    dialog.canceled.connect(dialog.queue_free)
+    dialog.popup_centered()
+
+
+func _process(_delta: float) -> void:
+    pass
